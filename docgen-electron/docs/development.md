@@ -31,14 +31,22 @@ python scripts/smoke-test.py
 ## 回归检查
 
 ```powershell
-python -m unittest discover -s scripts -p "test_*.py"
+node --test scripts/test-project-data.cjs scripts/test-env-profiles.cjs
+python -X utf8 -m unittest discover -s scripts -p "test_*.py"
+python -X utf8 -m unittest discover -s tests -p "test_*.py"
 npx vue-tsc --noEmit
 npx electron-vite build
 ```
 
 `test_verification_mode.py` 使用真实模板验证单项目选择、批量项目独立选择、缺少新字段的旧配置、非法选项，以及切换后旧文档归档保留。可通过 `DOCGEN_TEST_BACKEND` 指定已打包的 `main3.exe`，用同一套用例检查冻结后的行为。
 
-项目数据新增可选字段 `验证测试方式`，值为 `执行验证测试` 或 `自愿放弃验证测试`；旧数据缺少该字段时默认使用后者。界面复制、保存及历史恢复均保留此选择。生成器按模板名称识别两份互斥文档；自定义模板如需参与此规则，名称须包含 `验证测试授权书` 或 `自愿放弃验证测试声明`。
+项目数据的 `项目类型` 为 `等保测评` 或 `安全评估`，旧数据缺少该字段时按等保处理。规则 JSON 的可选字段 `项目类型` 决定模板归属，缺失时同样按等保处理。安评固定生成两份文档；等保的 `验证测试方式` 为 `执行验证测试` 或 `自愿放弃验证测试`，旧数据缺少该字段时默认使用后者，每次生成四份。界面复制、保存及历史恢复均保留选择。
+
+项目名称和编号可空，只有单位名称必填。`src/renderer/src/utils/project.ts` 集中创建表单默认值；安评的默认系统为“电力监控系统”，业务影响字段为“中断”，模板在其前固定写“业务不可以”，生成完整句子“业务不可以中断”。后端为直接调用及旧配置补充相同默认值。批量输出目录在项目名称为空时使用单位名称，并替换 Windows 路径非法字符；正文保留原值。
+
+`test_verification_mode.py` 同时覆盖安评两份文档、最小必填数据、混合批量、类型切换归档及生成失败时不归档旧文档。`tests/test_document_generation.py` 检查既有等保模板和真实生成结果。生成器按模板名称识别两份等保互斥文档；自定义模板如需参与此规则，名称须包含 `验证测试授权书` 或 `自愿放弃验证测试声明`。
+
+环境变量人员配置保存在 Electron 用户数据目录对应的 localStorage，键为 `docgen-env-profiles`，内容是带名称的单位、联系人和电话列表；不与外观设置的重置操作联动，也不写入项目仓库。当前生效值仍使用原有 `.env` 及 `load-env` / `save-env` IPC。下拉框右侧的“＋”打开独立草稿弹框，填写单位、联系人和电话后一次保存并应用；配置名称取联系人，未填写时依次取单位或电话，重名覆盖前确认。取消或 `.env` 写入失败时保留原表单和选中人员，保存失败不关闭弹框。选择人员立即写入 `.env`；写入失败时不切换表单或选中人员。`utils/envProfiles.ts` 负责数据校验和按名称更新，`test-env-profiles.cjs` 覆盖独立配置、JSON 往返、无效数据和单行输入校验。
 
 ## GitHub Actions
 

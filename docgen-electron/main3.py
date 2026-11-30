@@ -12,6 +12,7 @@ from dotenv import load_dotenv  # 新增：导入 dotenv
 import sys
 import shutil
 import tempfile
+import re
 from datetime import datetime
 
 
@@ -21,7 +22,11 @@ VERIFICATION_DOCUMENTS = {
 }
 
 
-def should_generate_document(document_name, project_info):
+def should_generate_document(document_name, project_info, project_type='等保测评'):
+    if project_type != project_info['项目类型']:
+        return False
+    if project_type == '安全评估':
+        return True
     selected = VERIFICATION_DOCUMENTS[project_info['验证测试方式']]
     return not any(
         title in document_name and title != selected
@@ -29,15 +34,13 @@ def should_generate_document(document_name, project_info):
     )
 
 
-def archive_conflicting_document(output_dir, document_name, project_info):
-    """保留切换方式前的文档，避免输出目录同时出现互斥文档。"""
-    selected = VERIFICATION_DOCUMENTS[project_info['验证测试方式']]
-    if selected not in document_name:
-        return
-    for name in os.listdir(output_dir):
+def archive_conflicting_documents(output_dir, configs, project_info):
+    """当前文档全部生成成功后，保留其他类型或方式的旧文档。"""
+    for config in configs:
+        name = config['文档名称']
         path = os.path.join(output_dir, name)
-        if (not name.endswith('.docx') or not os.path.isfile(path)
-                or should_generate_document(name, project_info)):
+        if (not os.path.isfile(path) or should_generate_document(
+                name, project_info, config.get('项目类型', '等保测评'))):
             continue
         history_dir = os.path.join(output_dir, '历史文档')
         os.makedirs(history_dir, exist_ok=True)
@@ -100,13 +103,36 @@ def merge_system_information(project_info):
             level = str(system_info.get('系统级别', '')).strip()
             systems.append(f'{name}（{level}）' if level else name)
         project_info['合并系统信息'] = '、'.join(systems)
+        project_info['合并系统名称'] = '、'.join(
+            str(s.get('系统名称', '')).strip() for s in merge_info
+            if str(s.get('系统名称', '')).strip())
     else:
         project_info['合并系统信息'] = ''
+        project_info['合并系统名称'] = ''
     return project_info
 
 
 def auto_add_project_info(project_info, env_vars):
     """自动添加项目信息的默认值，并合并环境变量"""
+    company = project_info.get('单位名称')
+    if not isinstance(company, str) or not company.strip():
+        raise ValueError('单位名称不能为空')
+    project_info['单位名称'] = company.strip()
+    project_info.setdefault('项目类型', '等保测评')
+    if project_info['项目类型'] not in ('等保测评', '安全评估'):
+        raise ValueError('项目类型必须为“等保测评”或“安全评估”')
+    for field in ('项目编号', '项目名称', '委托单位联系人', '委托单位联系方式', '具体业务名称'):
+        project_info.setdefault(field, '')
+
+    if project_info['项目类型'] == '安全评估':
+        defaults = {'具体业务名称': '变电站监控', '业务影响': '中断',
+                    '影响后果': '服务器宕机、系统瘫痪'}
+        if not any(str(s.get('系统名称') or '').strip() for s in project_info.get('系统', [])):
+            project_info['系统'] = [{'系统名称': '电力监控系统', '系统级别': '三级'}]
+        for field, value in defaults.items():
+            if not str(project_info.get(field) or '').strip():
+                project_info[field] = value
+
     # 旧配置沿用原有业务详情表单对应的放弃声明方式。
     project_info.setdefault('验证测试方式', '自愿放弃验证测试')
     if project_info['验证测试方式'] not in VERIFICATION_DOCUMENTS:
@@ -178,7 +204,6 @@ def replace_doc_content(rules, project_info, output_subdir=None):
     output_filename = os.path.splitext(rules['文档名称'])[0] + ".docx"
     output_path = os.path.join(output_dir, output_filename)
     doc.save(output_path)
-    archive_conflicting_document(output_dir, rules['文档名称'], project_info)
     print(f"已生成文档: {output_path}")
     return True
 
@@ -187,35 +212,36 @@ def process_single_project(project_info, rules_dir, env_vars):
     """处理单个项目的文档生成"""
     project_info = auto_add_project_info(project_info, env_vars)
 
-    # 遍历rules文件夹下的所有json规则文件
+    process_project_documents(project_info, rules_dir)
+
+
+def process_project_documents(project_info, rules_dir, output_subdir=None):
+    configs = []
     for rule_file in os.listdir(rules_dir):
         if rule_file.endswith('.json'):
-            # 读取规则文件
             with open(os.path.join(rules_dir, rule_file), 'r', encoding='utf-8') as f:
-                config = json.load(f)
-            if should_generate_document(config['文档名称'], project_info):
-                replace_doc_content(config, project_info)
+                configs.append(json.load(f))
+    for config in configs:
+        if should_generate_document(config['文档名称'], project_info,
+                                    config.get('项目类型', '等保测评')):
+            if not replace_doc_content(config, project_info, output_subdir):
+                raise RuntimeError(f"文档生成失败: {config['文档名称']}")
+    output_dir = os.path.join('授权文档输出目录', output_subdir or '')
+    if os.path.isdir(output_dir):
+        archive_conflicting_documents(output_dir, configs, project_info)
 
 
 def process_multiple_projects(projects_data, rules_dir, env_vars):
     """处理多个项目的批量文档生成"""
-    for idx, project_info in enumerate(projects_data['projects'], start=1):
-        print(f"\n正在处理第 {idx} 个项目: {project_info.get('项目名称', '未命名项目')}")
-        project_info = auto_add_project_info(project_info, env_vars)
-
-        # 使用项目编号作为子目录名称
-        project_number = project_info.get('项目编号', f'project_{idx}')
-        project_name = project_info.get('项目名称', '未命名项目')
-        output_subdir = f"{project_number}_{project_name}"
-
-        # 遍历rules文件夹下的所有json规则文件
-        for rule_file in os.listdir(rules_dir):
-            if rule_file.endswith('.json'):
-                # 读取规则文件
-                with open(os.path.join(rules_dir, rule_file), 'r', encoding='utf-8') as f:
-                    config = json.load(f)
-                if should_generate_document(config['文档名称'], project_info):
-                    replace_doc_content(config, project_info, output_subdir)
+    projects = [auto_add_project_info(info, env_vars) for info in projects_data['projects']]
+    for idx, project_info in enumerate(projects, start=1):
+        project_number = str(project_info.get('项目编号') or '').strip() or f'project_{idx}'
+        project_name = str(project_info.get('项目名称') or '').strip() or project_info['单位名称']
+        print(f"\n正在处理第 {idx} 个项目: {project_name}")
+        # 单位或项目名称中的 Windows 路径字符仅在输出目录名中替换，正文保留原值。
+        output_subdir = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_',
+                               f"{project_number}_{project_name}").rstrip(' .')
+        process_project_documents(project_info, rules_dir, output_subdir)
 
 
 def replace_by_placeholder(doc, mapping):

@@ -65,7 +65,7 @@
         </el-table-column>
         <el-table-column prop="项目名称" label="项目名称" min-width="160" show-overflow-tooltip>
           <template #default="scope">
-            <span style="font-weight: 500">{{ scope.row.项目名称 }}</span>
+            <span style="font-weight: 500">{{ scope.row.项目名称 || scope.row.单位名称 }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="单位名称" label="单位名称" min-width="140" show-overflow-tooltip />
@@ -73,10 +73,10 @@
           <template #default="scope">
             <el-tag
               size="small"
-              :type="scope.row.验证测试方式 === '执行验证测试' ? 'primary' : 'info'"
+              :type="scope.row.项目类型 !== '安全评估' && scope.row.验证测试方式 === '执行验证测试' ? 'primary' : 'info'"
               effect="plain"
             >
-              {{ scope.row.验证测试方式 || '自愿放弃验证测试' }}
+              {{ scope.row.项目类型 === '安全评估' ? '安全评估（两份文档）' : scope.row.验证测试方式 || '自愿放弃验证测试' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -130,14 +130,20 @@
       top="5vh"
     >
       <el-form ref="projectFormRef" :model="projectForm" :rules="projectRules" label-width="120px">
+        <el-form-item label="项目类型" prop="项目类型">
+          <el-select :model-value="projectForm.项目类型" @update:model-value="changeProjectType(projectForm, $event)">
+            <el-option label="等保测评" value="等保测评" />
+            <el-option label="安全评估" value="安全评估" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="项目编号" prop="项目编号">
           <el-input v-model="projectForm.项目编号" placeholder="请输入项目编号/测评编号" clearable />
         </el-form-item>
-        <el-form-item label="项目名称" prop="项目名称" required>
-          <el-input v-model="projectForm.项目名称" placeholder="请输入项目名称（必填）" clearable />
+        <el-form-item label="项目名称" prop="项目名称">
+          <el-input v-model="projectForm.项目名称" placeholder="请输入项目名称" clearable />
         </el-form-item>
-        <el-form-item label="单位名称" prop="单位名称">
-          <el-input v-model="projectForm.单位名称" placeholder="请输入单位名称" clearable />
+        <el-form-item label="单位名称" prop="单位名称" required>
+          <el-input v-model="projectForm.单位名称" placeholder="请输入单位名称（必填）" clearable />
         </el-form-item>
         <el-form-item label="委托单位联系人" prop="委托单位联系人">
           <el-input v-model="projectForm.委托单位联系人" placeholder="请输入联系人" clearable />
@@ -145,10 +151,10 @@
         <el-form-item label="委托单位联系方式" prop="委托单位联系方式">
           <el-input v-model="projectForm.委托单位联系方式" placeholder="请输入联系方式" clearable />
         </el-form-item>
-        <el-form-item label="验证测试方式" prop="验证测试方式">
+        <el-form-item v-if="projectForm.项目类型 !== '安全评估'" label="验证测试方式" prop="验证测试方式">
           <VerificationMode v-model="projectForm.验证测试方式" />
         </el-form-item>
-        <template v-if="projectForm.验证测试方式 === '自愿放弃验证测试'">
+        <template v-if="projectForm.项目类型 === '安全评估' || projectForm.验证测试方式 === '自愿放弃验证测试'">
           <el-form-item label="具体业务名称" prop="具体业务名称">
             <el-input v-model="projectForm.具体业务名称" placeholder="请输入业务名称" clearable />
           </el-form-item>
@@ -266,7 +272,7 @@
                 :key="pIdx"
                 style="margin-right: 8px; margin-top: 8px"
               >
-                {{ proj.项目名称 }}
+                {{ proj.项目名称 || proj.单位名称 }}
               </el-tag>
               <span
                 v-if="(record.data.projects?.length || 0) > 5"
@@ -314,23 +320,13 @@ import {
   type MultiHistoryEntry,
   type ProjectData
 } from '../utils/history'
+import { createProjectData, changeProjectType } from '../utils/project'
 import VerificationMode from './VerificationMode.vue'
 import { useSettings } from '../composables/useSettings'
 
 const { showTips, notify } = useSettings()
 
-const createEmptyProject = (): ProjectData => ({
-  项目编号: '',
-  项目名称: '',
-  单位名称: '',
-  委托单位联系人: '',
-  委托单位联系方式: '',
-  验证测试方式: '自愿放弃验证测试',
-  具体业务名称: '',
-  业务影响: '',
-  影响后果: '',
-  系统: []
-})
+const createEmptyProject = (): ProjectData => createProjectData()
 
 const projects = ref<ProjectData[]>([])
 const generating = ref(false)
@@ -346,11 +342,12 @@ const projectFormRef = ref<FormInstance>()
 const projectForm = ref<ProjectData>(createEmptyProject())
 
 const projectRules: FormRules = {
-  项目名称: [{ required: true, message: '请输入项目名称', trigger: 'blur' }]
+  单位名称: [{ required: true, whitespace: true, message: '请输入单位名称', trigger: 'blur' }]
 }
 
 const sanitizeProjects = (list: ProjectData[]): ProjectData[] =>
   list.map((p) => ({
+    项目类型: p.项目类型 || '等保测评',
     项目编号: p.项目编号 || '',
     项目名称: p.项目名称 || '',
     单位名称: p.单位名称 || '',
@@ -514,9 +511,9 @@ const editProject = (index: number, row: ProjectData) => {
   editingIndex.value = index
   const cloned = JSON.parse(JSON.stringify(row))
   projectForm.value = {
-    ...createEmptyProject(),
+    ...createProjectData(cloned.项目类型),
     ...cloned,
-    系统: Array.isArray(cloned.系统) ? cloned.系统 : []
+    系统: Array.isArray(cloned.系统) ? cloned.系统 : createProjectData(cloned.项目类型).系统
   }
   projectFormRef.value?.clearValidate()
   dialogVisible.value = true
@@ -524,7 +521,7 @@ const editProject = (index: number, row: ProjectData) => {
 
 const duplicateProject = async (index: number, row: ProjectData) => {
   const cloned: ProjectData = JSON.parse(JSON.stringify(row))
-  cloned.项目名称 = `${cloned.项目名称 || '未命名项目'} - 副本`
+  cloned.项目名称 = cloned.项目名称 ? `${cloned.项目名称} - 副本` : ''
   projects.value.splice(index + 1, 0, cloned)
   const success = await saveToFile()
   if (success) {
@@ -666,17 +663,11 @@ const saveProject = async () => {
     try {
       await projectFormRef.value.validate()
     } catch {
-      ElMessage.warning('项目名称不能为空')
+      ElMessage.warning('单位名称不能为空')
       return
     }
-  } else if (!projectForm.value.项目名称.trim()) {
-    ElMessage.warning('项目名称不能为空')
-    return
-  }
-
-  const hasEmptySystem = projectForm.value.系统.some((s) => !s.系统名称 || !s.系统名称.trim())
-  if (hasEmptySystem) {
-    ElMessage.warning('包含系统中存在未填写名称的系统，请补全或删除空行')
+  } else if (!projectForm.value.单位名称.trim()) {
+    ElMessage.warning('单位名称不能为空')
     return
   }
 

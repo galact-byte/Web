@@ -140,8 +140,8 @@ ipcMain.handle('run-docgen', async (_event, { mode, data }) => {
 // 💾 保存历史记录（仅更新单项目历史，保留多项目历史记录）
 function saveToHistory(data: any) {
     // 验证数据有效性
-    if (!data || !data['项目名称'] || !String(data['项目名称']).trim()) {
-        console.log('项目名称为空，跳过保存历史记录')
+    if (!data || !data['单位名称'] || !String(data['单位名称']).trim()) {
+        console.log('单位名称为空，跳过保存历史记录')
         return
     }
 

@@ -3,7 +3,10 @@ export interface SystemItem {
   系统级别: string
 }
 
+export type ProjectType = '等保测评' | '安全评估'
+
 export interface ProjectData {
+  项目类型?: ProjectType
   项目编号: string
   项目名称: string
   单位名称: string
@@ -40,8 +43,9 @@ export const isSingleHistoryEntry = (item: any): item is SingleHistoryEntry => {
     item &&
       !isMultiHistoryEntry(item) &&
       item.data &&
-      typeof item.data['项目名称'] === 'string' &&
-      item.data['项目名称'].trim().length > 0
+      ['单位名称', '项目名称'].some(
+        (key) => typeof item.data[key] === 'string' && item.data[key].trim().length > 0
+      )
   )
 }
 
