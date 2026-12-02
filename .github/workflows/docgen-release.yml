@@ -117,7 +117,10 @@ jobs:
           $assets = @((Get-ChildItem artifacts -Filter '*.exe' -File).FullName)
           $assets += (Resolve-Path artifacts/SHA256SUMS.txt).Path
           $assets += (Resolve-Path artifacts/RELEASE_NOTES.md).Path
-          gh release create $env:TAG @assets --repo $env:GH_REPO --target $env:BUILD_SHA --title "DocGenPro $env:VERSION" --notes-file artifacts/RELEASE_NOTES.md --latest=false
+          $body = ((Get-Content artifacts/RELEASE_NOTES.md -Encoding utf8 | Select-Object -Skip 1) -join "`n").TrimStart()
+          $bodyPath = Join-Path $env:RUNNER_TEMP 'docgen-release-body.md'
+          Set-Content $bodyPath -Value $body -Encoding utf8NoBOM -NoNewline
+          gh release create $env:TAG @assets --repo $env:GH_REPO --target $env:BUILD_SHA --title "DocGenPro $env:VERSION" --notes-file $bodyPath --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
           if ($env:PREVIOUS_LATEST -and $env:PREVIOUS_LATEST -ne $env:TAG) {
             gh release edit $env:PREVIOUS_LATEST --repo $env:GH_REPO --latest
