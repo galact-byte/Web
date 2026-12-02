@@ -92,15 +92,17 @@ with tempfile.TemporaryDirectory(prefix="docgen-smoke-") as temp:
                     assert document.testzip() is None, f"Corrupt document: {name}"
                     assert "word/document.xml" in document.namelist(), f"Invalid Word document: {name}"
                     text = "".join(ET.fromstring(document.read("word/document.xml")).itertext())
-                    assert item["单位名称"] in text, f"Missing company in {name}"
                     assert "{{" not in text, f"Unfilled placeholder in {name}"
                     if is_assessment:
+                        assert item["单位名称"] in text, f"Missing company in {name}"
                         system = "测试系统" if item.get("系统") else "电力监控系统"
                         assert system in text, f"Missing assessment system in {name}"
                         assert "（二级）" not in text and "（三级）" not in text, name
                         if "声明" in name:
                             assert "业务不可以中断" in text, name
                             assert "服务器宕机、系统瘫痪" in text, name
+                    else:
+                        assert item["项目名称"] in text, f"Missing project name in {name}"
             total += len(selected)
         shutil.rmtree(output)
         print(f"PASS: mode {mode}, {total} valid documents")
